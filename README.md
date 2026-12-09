@@ -108,4 +108,4 @@ directory. To build somewhere else instead, pass an output directory: `npm run b
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
