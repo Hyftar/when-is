@@ -42,7 +42,7 @@ type Props = LaunchProps<{ arguments: WhenIsArguments; launchContext?: WhenIsCon
 
 /**
  * Initial search text, in priority order: programmatic launch context, the inline root-search
- * argument ("When Is" → Tab → phrase), then the root search text when launched as a fallback command.
+ * argument ("Parse date / time" → Tab → phrase), then the root search text when launched as a fallback command.
  */
 function initialPhrase(props: Props): string {
   return (props.launchContext?.phrase ?? props.arguments?.phrase ?? props.fallbackText ?? "").trim();
@@ -78,7 +78,7 @@ export default function WhenIs(props: Props) {
       onSearchTextChange={setSearchText}
       searchBarPlaceholder={PLACEHOLDER}
       isShowingDetail={query.length > 0 && results.length > 0}
-      navigationTitle="When Is"
+      navigationTitle="Parse date / time"
     >
       {query ? (
         results.length > 0 ? (

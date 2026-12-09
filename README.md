@@ -6,7 +6,7 @@ creates calendar events from them.
 
 ## Features
 
-- **When Is** (list command): type a phrase and get ranked interpretations as you type. Ambiguous phrases
+- **Parse date / time** (list command): type a phrase and get ranked interpretations as you type. Ambiguous phrases
   ("next friday") show every reasonable reading, best first. Each result shows a detail pane with start,
   end, duration, relative time, weekday, ISO week number, ISO 8601 value, the matched text and how it was
   interpreted. Actions:

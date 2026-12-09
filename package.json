@@ -9,7 +9,7 @@
   "commands": [
     {
       "name": "when-is",
-      "title": "When Is",
+      "title": "Parse date / time",
       "subtitle": "Natural language dates",
       "description": "Parse a natural language date or date range and act on it.",
       "mode": "view",

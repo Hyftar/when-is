@@ -25,7 +25,7 @@ type ExtensionPreferences = {
 declare type Preferences = ExtensionPreferences
 
 declare namespace Preferences {
-  /** Command: When Is */
+  /** Command: Parse date / time */
 	export type WhenIs = Omit<ExtensionPreferences, never> & {
 		
 	}
@@ -41,7 +41,7 @@ declare namespace ToolPreferences {
 }
 
 declare namespace Arguments {
-  /** Command: When Is */
+  /** Command: Parse date / time */
 	export type WhenIs = {
 		/** e.g. two Fridays from now */
 		"phrase"?: string
