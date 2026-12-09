@@ -4,7 +4,7 @@
   "title": "When Is",
   "description": "Turn natural language phrases like \"two Fridays from now\" or \"from tomorrow to in three weeks\" into dates and date ranges, and create calendar events from them.",
   "icon": "extension_icon.png",
-  "author": "hyftar",
+  "author": "Hyftar",
   "license": "MIT",
   "commands": [
     {
