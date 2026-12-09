@@ -19,10 +19,107 @@
       "title": "Create Event",
       "subtitle": "When Is",
       "description": "Create a calendar event from a natural language date or range.",
-      "mode": "view"
+      "mode": "view",
+      "arguments": [
+        {
+          "name": "when",
+          "type": "text",
+          "placeholder": "When?",
+          "required": false
+        }
+      ]
     }
   ],
-  "preferences": [],
+  "preferences": [
+    {
+      "name": "weekStartsOn",
+      "title": "Week Starts On",
+      "description": "First day of the week, used for \"this week\", \"next week\" and similar periods.",
+      "type": "dropdown",
+      "required": false,
+      "default": "1",
+      "data": [
+        {
+          "title": "Monday",
+          "value": "1"
+        },
+        {
+          "title": "Sunday",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "name": "nextWeekday",
+      "title": "Meaning of \"Next <Weekday>\"",
+      "description": "Whether \"next Friday\" means the upcoming Friday or the Friday of the following week.",
+      "type": "dropdown",
+      "required": false,
+      "default": "upcoming",
+      "data": [
+        {
+          "title": "Upcoming occurrence",
+          "value": "upcoming"
+        },
+        {
+          "title": "Occurrence in the following week",
+          "value": "following-week"
+        }
+      ]
+    },
+    {
+      "name": "defaultDuration",
+      "title": "Default Event Duration",
+      "description": "Duration of events created from a single date with a time.",
+      "type": "dropdown",
+      "required": false,
+      "default": "60",
+      "data": [
+        {
+          "title": "15 minutes",
+          "value": "15"
+        },
+        {
+          "title": "30 minutes",
+          "value": "30"
+        },
+        {
+          "title": "1 hour",
+          "value": "60"
+        },
+        {
+          "title": "1 hour 30 minutes",
+          "value": "90"
+        },
+        {
+          "title": "2 hours",
+          "value": "120"
+        }
+      ]
+    },
+    {
+      "name": "eventTarget",
+      "title": "Create Events In",
+      "description": "Where new events are sent by default.",
+      "type": "dropdown",
+      "required": false,
+      "default": "ics",
+      "data": [
+        {
+          "title": "Default calendar app (.ics file)",
+          "value": "ics"
+        },
+        {
+          "title": "Google Calendar",
+          "value": "google"
+        },
+        {
+          "title": "Outlook.com",
+          "value": "outlook"
+        }
+      ]
+    }
+  ],
   "scripts": {
     "build": "vici build",
     "dev": "vici develop",
