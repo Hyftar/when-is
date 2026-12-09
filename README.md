@@ -72,6 +72,7 @@ Recurrences ("every friday", "weekly") are intentionally not parsed: they are no
 | Meaning of "Next <Weekday>" | Upcoming occurrence, Occurrence in the following week | Upcoming occurrence |
 | Default Event Duration | 15, 30, 60, 90, 120 minutes | 1 hour |
 | Create Events In | Default calendar app (.ics file), Google Calendar, Outlook.com | .ics file |
+| Browser | Any installed app (for Google Calendar / Outlook.com links) | Your desktop's default browser (via `xdg-open`) |
 
 ## Development
 

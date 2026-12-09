@@ -4,6 +4,7 @@ import { copyFormats, formatDuration, formatMoment, formatRelative, formatResult
 import { buildICS } from "../lib/calendar";
 import type { Preferences } from "../lib/preferences";
 import { EventForm } from "./EventForm";
+import { OpenUrlAction } from "./openExternal";
 import { addEventWithToast, buildEvent, DEFAULT_EVENT_TITLE, resultKey, saveIcsToDownloads, targetTitle } from "./eventActions";
 
 export interface ResultItemProps {
@@ -163,7 +164,7 @@ export function ResultItem({ result: r, phrase, now, prefs, extraActions }: Resu
             />
           </ActionPanel.Section>
           <ActionPanel.Section title="Open">
-            <Action.OpenInBrowser
+            <OpenUrlAction
               title="Open Day in Google Calendar"
               url={googleDayViewUrl(r.start.date)}
               shortcut={Keyboard.Shortcut.Common.Open}

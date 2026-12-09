@@ -126,6 +126,13 @@
           "value": "outlook"
         }
       ]
+    },
+    {
+      "name": "browser",
+      "title": "Browser",
+      "description": "Browser used for Google Calendar and Outlook.com links. Leave empty to use your desktop's default browser.",
+      "type": "appPicker",
+      "required": false
     }
   ],
   "scripts": {

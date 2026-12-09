@@ -149,6 +149,7 @@ export function writeIcsFile(ev: CalendarEvent, dir?: string): Promise<string>; 
 - `nextWeekday` dropdown: "upcoming" (default) | "following-week"
 - `defaultDuration` dropdown (minutes): 15/30/60 (default)/90/120
 - `eventTarget` dropdown: "ics" (open .ics with default calendar app, default) | "google" | "outlook"
+- `browser` appPicker (optional): browser for Google/Outlook links. Empty = desktop default. URLs and .ics files are opened with `xdg-open` (not Vicinae's `open()`, which in 0.30.1 can ignore `~/.config/mimeapps.list` and pick the first handler in `mimeinfo.cache`); an explicit browser uses `open(url, app)`.
 
 ## UI
 

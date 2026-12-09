@@ -1,4 +1,4 @@
-import { getPreferenceValues } from "@vicinae/api";
+import { getPreferenceValues, type Application } from "@vicinae/api";
 import type { ParseOptions } from "./parser";
 
 export type EventTarget = "ics" | "google" | "outlook";
@@ -8,6 +8,7 @@ export interface RawPreferences {
   nextWeekday?: string;
   defaultDuration?: string;
   eventTarget?: string;
+  browser?: Application | string;
 }
 
 export interface Preferences {
@@ -15,6 +16,8 @@ export interface Preferences {
   nextWeekday: "upcoming" | "following-week";
   defaultDurationMinutes: number;
   eventTarget: EventTarget;
+  /** Browser for web calendar links; undefined = the desktop default browser (via xdg-open). */
+  browser?: Application | string;
 }
 
 export const EVENT_TARGETS: { value: EventTarget; title: string }[] = [
@@ -36,6 +39,7 @@ export function normalizePreferences(raw: RawPreferences | undefined): Preferenc
     nextWeekday: r.nextWeekday === "following-week" ? "following-week" : "upcoming",
     defaultDurationMinutes: Number.isFinite(duration) && duration > 0 ? duration : 60,
     eventTarget: isEventTarget(r.eventTarget) ? r.eventTarget : "ics",
+    browser: normalizeApp(r.browser),
   };
 }
 
@@ -51,4 +55,11 @@ export function getPreferences(): Preferences {
 
 export function parseOptionsFromPreferences(prefs: Preferences, now?: Date): ParseOptions {
   return { now, weekStartsOn: prefs.weekStartsOn, nextWeekday: prefs.nextWeekday };
+}
+
+/** An appPicker value may arrive as an Application object or an id string; empty means unset. */
+function normalizeApp(value: Application | string | undefined): Application | string | undefined {
+  if (!value) return undefined;
+  if (typeof value === "string") return value.trim() || undefined;
+  return value.id || value.path ? value : undefined;
 }

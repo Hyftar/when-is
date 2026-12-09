@@ -17,6 +17,9 @@ type ExtensionPreferences = {
 
 	/** Create Events In - Where new events are sent by default. */
 	"eventTarget"?: "ics" | "google" | "outlook";
+
+	/** Browser - Browser used for Google Calendar and Outlook.com links. Leave empty to use your desktop's default browser. */
+	"browser"?: import("@vicinae/api").Application;
 }
 
 declare type Preferences = ExtensionPreferences

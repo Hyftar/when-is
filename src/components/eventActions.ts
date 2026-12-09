@@ -1,6 +1,7 @@
 import os from "node:os";
 import path from "node:path";
-import { open, showHUD, showInFileBrowser, showToast, Toast } from "@vicinae/api";
+import { showHUD, showInFileBrowser, showToast, Toast } from "@vicinae/api";
+import { openExternal, openUrl } from "./openExternal";
 import type { ParseResult } from "../lib/parser";
 import {
   type CalendarEvent,
@@ -100,14 +101,14 @@ export async function sendEventToTarget(ev: CalendarEvent, target: EventTarget):
   switch (target) {
     case "ics": {
       const file = await writeIcsFile(ev);
-      await open(file);
+      await openExternal(file);
       return;
     }
     case "google":
-      await open(googleCalendarUrl(ev));
+      await openUrl(googleCalendarUrl(ev));
       return;
     case "outlook":
-      await open(outlookCalendarUrl(ev));
+      await openUrl(outlookCalendarUrl(ev));
       return;
   }
 }

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { OpenUrlAction } from "./openExternal";
 import {
   Action,
   ActionPanel,
@@ -183,12 +184,12 @@ export function EventForm({ initialPhrase = "", initialResult, initialTitle = ""
                 shortcut={Keyboard.Shortcut.Common.Save}
                 onAction={() => void saveIcsToDownloads(event)}
               />
-              <Action.OpenInBrowser
+              <OpenUrlAction
                 title="Open in Google Calendar"
                 url={googleCalendarUrl(event)}
                 shortcut={{ modifiers: ["cmd", "shift"], key: "g" }}
               />
-              <Action.OpenInBrowser
+              <OpenUrlAction
                 title="Open in Outlook.com"
                 url={outlookCalendarUrl(event)}
                 shortcut={{ modifiers: ["cmd", "shift"], key: "o" }}
