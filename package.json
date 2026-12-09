@@ -12,7 +12,15 @@
       "title": "When Is",
       "subtitle": "Natural language dates",
       "description": "Parse a natural language date or date range and act on it.",
-      "mode": "view"
+      "mode": "view",
+      "arguments": [
+        {
+          "name": "phrase",
+          "type": "text",
+          "placeholder": "e.g. two Fridays from now",
+          "required": false
+        }
+      ]
     },
     {
       "name": "create-event",
@@ -24,7 +32,7 @@
         {
           "name": "when",
           "type": "text",
-          "placeholder": "When?",
+          "placeholder": "e.g. friday 9-5",
           "required": false
         }
       ]

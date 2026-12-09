@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Action, ActionPanel, Icon, List } from "@vicinae/api";
+import { Action, ActionPanel, Icon, List, type LaunchProps } from "@vicinae/api";
 import { parseNaturalDate, type ParseResult } from "./lib/parser";
 import { formatResultTitle } from "./lib/format";
 import { getPreferences, parseOptionsFromPreferences, type Preferences } from "./lib/preferences";
@@ -30,9 +30,27 @@ function safeParse(text: string, prefs: Preferences, now: Date): ParseResult[] {
   }
 }
 
-export default function WhenIs() {
+interface WhenIsArguments {
+  phrase?: string;
+}
+
+interface WhenIsContext {
+  phrase?: string;
+}
+
+type Props = LaunchProps<{ arguments: WhenIsArguments; launchContext?: WhenIsContext }>;
+
+/**
+ * Initial search text, in priority order: programmatic launch context, the inline root-search
+ * argument ("When Is" → Tab → phrase), then the root search text when launched as a fallback command.
+ */
+function initialPhrase(props: Props): string {
+  return (props.launchContext?.phrase ?? props.arguments?.phrase ?? props.fallbackText ?? "").trim();
+}
+
+export default function WhenIs(props: Props) {
   const prefs = useMemo(() => getPreferences(), []);
-  const [searchText, setSearchText] = useState("");
+  const [searchText, setSearchText] = useState(() => initialPhrase(props));
   const query = searchText.trim();
 
   const { results, now } = useMemo(() => {

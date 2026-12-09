@@ -40,12 +40,13 @@ declare namespace ToolPreferences {
 declare namespace Arguments {
   /** Command: When Is */
 	export type WhenIs = {
-		
+		/** e.g. two Fridays from now */
+		"phrase"?: string
 	}
 
 	/** Command: Create Event */
 	export type CreateEvent = {
-		/** When? */
+		/** e.g. friday 9-5 */
 		"when"?: string
 	}
 }

@@ -630,9 +630,19 @@ describe("review regressions", () => {
   });
 
   it("does not anchor 'N units after <unknown>' to now", () => {
-    expect(all("2 weeks after christmas")).toEqual([]);
-    expect(all("3 days before christmas")).toEqual([]);
-    expect(all("10 days before new year's eve")).toEqual([]);
+    expect(all("2 weeks after easter")).toEqual([]);
+    expect(all("3 days before thanksgiving")).toEqual([]);
+    expect(all("10 days before my birthday")).toEqual([]);
+  });
+
+  it("fixed holidays are anchors", () => {
+    expect(day("christmas")).toBe("2026-12-25");
+    expect(day("2 weeks after christmas")).toBe("2027-01-08");
+    expect(day("3 days before christmas")).toBe("2026-12-22");
+    expect(day("10 days before new year's eve")).toBe("2026-12-21");
+    expect(day("the day after christmas")).toBe("2026-12-26");
+    expect(day("new year's day")).toBe("2027-01-01");
+    expect(day("halloween")).toBe("2027-10-31");
   });
 
   it("never returns a range ending before it starts; relative boundaries re-anchor to A", () => {
@@ -662,5 +672,118 @@ describe("review regressions", () => {
 
   it("an absolute base of an offset uses its nearest occurrence", () => {
     expect(day("a month after jan 31", { now: at(2028, 2, 28, 10) })).toBe("2028-02-29");
+  });
+});
+
+describe("round-3 regressions", () => {
+  const at = (y: number, m: number, d: number, h: number, min = 0) => new Date(y, m - 1, d, h, min);
+  const FRI_EVE = at(2026, 12, 11, 18);
+  const LATE = at(2026, 12, 8, 23, 30);
+
+  it("'tonight' + time: midnight/12 is the coming midnight, ambiguous hours are pm", () => {
+    for (const p of ["tonight at 12", "midnight tonight", "tonight at midnight"]) {
+      expect(timed(p)).toBe("2026-12-09 00:00");
+      expect(all(p).some((r) => r.start.hasTime && r.start.date.getHours() === 12)).toBe(false);
+    }
+    expect(timed("tonight at 9")).toBe("2026-12-08 21:00");
+    expect(timed("9pm tonight")).toBe("2026-12-08 21:00");
+    expect(timed("tonight at 1am")).toBe("2026-12-09 01:00");
+  });
+
+  it("leading-dot and comma decimals keep their value", () => {
+    expect(timed("in .5 hours")).toBe("2026-12-08 10:30");
+    expect(timed("in 2,5 hours")).toBe("2026-12-08 12:30");
+    expect(all("in 2,5 hours").some((r) => ymdhm(r.start.date) === "2026-12-08 15:00")).toBe(false);
+    expect(tokenize("dec 8, 2026")).toEqual(["dec", "8", "2026"]);
+  });
+
+  it("'<wd> to <wd> next week' applies the qualifier to both endpoints", () => {
+    expect(range("wednesday to friday next week")).toBe("2026-12-16..2026-12-18");
+    expect(range("thursday through sunday next week")).toBe("2026-12-17..2026-12-20");
+    expect(range("wed-fri next week")).toBe("2026-12-16..2026-12-18");
+    expect(range("thu-sun next week")).toBe("2026-12-17..2026-12-20");
+    expect(range("mon-fri next week")).toBe("2026-12-14..2026-12-18");
+    expect(range("wednesday to friday in 2 weeks")).toBe("2026-12-23..2026-12-25");
+    expect(tokenize("wed-fri")).toEqual(["wed", "-", "fri"]);
+  });
+
+  it("bare 'for <duration>' starts now/today instead of meaning 'in <duration>'", () => {
+    expect(range("for 2 hours")).toBe("2026-12-08 10:00..2026-12-08 12:00");
+    expect(range("for a week")).toBe("2026-12-08..2026-12-14");
+    expect(all("for 2 hours").some((r) => r.kind === "date")).toBe(false);
+  });
+
+  it("'friday the 13th' is a Friday falling on the 13th", () => {
+    expect(day("friday the 13th")).toBe("2027-08-13");
+    expect(day("friday the 13th of august")).toBe("2027-08-13");
+  });
+
+  it("'<nth> week of <month>' gives 7-day blocks of that month", () => {
+    expect(range("last week of december")).toBe("2026-12-25..2026-12-31");
+    expect(range("first week of january")).toBe("2027-01-01..2027-01-07");
+    expect(range("second week of next month")).toBe("2027-01-08..2027-01-14");
+    expect(top("last week of december").granularity).toBe("week");
+  });
+
+  it("H.MM and compact 24h times in the grammar", () => {
+    expect(timed("next fri 10.30am")).toBe("2026-12-11 10:30");
+    expect(timed("next fri 10.30am", { nextWeekday: "following-week" })).toBe("2026-12-18 10:30");
+    expect(timed("tomorrow at 9.30")).toBe("2026-12-09 09:30");
+    expect(timed("tomorrow 1030")).toBe("2026-12-09 10:30");
+    expect(timed("tomorrow 0930")).toBe("2026-12-09 09:30");
+    // a year is never read as a compact time
+    expect(day("dec 8 2027")).toBe("2027-12-08");
+  });
+
+  it("'this coming friday' is a full match and strictly after today", () => {
+    expect(top("this coming friday").matchedText).toBe("this coming friday");
+    expect(day("this coming friday")).toBe("2026-12-11");
+    expect(day("this coming friday", { now: FRI_EVE })).toBe("2026-12-18");
+    expect(day("coming friday", { now: FRI_EVE })).toBe("2026-12-18");
+    expect(day("this friday", { now: FRI_EVE })).toBe("2026-12-11");
+  });
+
+  it("recurrences are not turned into a single date", () => {
+    for (const p of ["every friday", "every 2 weeks", "each monday", "everyday", "every other week"]) expect(all(p)).toEqual([]);
+  });
+
+  it("'until <X>' ranges", () => {
+    expect(range("until 5pm")).toBe("2026-12-08 10:00..2026-12-08 17:00");
+    const r = top("until friday", { now: FRI_EVE });
+    expect(r.kind).toBe("date");
+    expect(ymd(r.start.date)).toBe("2026-12-11");
+    expect(top("until friday").description).toMatch(/^From today until/);
+  });
+
+  it("range descriptions match the returned endpoints", () => {
+    expect(range("next tuesday through thursday")).toBe("2026-12-15..2026-12-17");
+    expect(top("next tuesday through thursday").description).toContain("December 17");
+    expect(top("24-26 dec").description).toContain("December 26");
+    // a range is not an endpoint of another range
+    expect(all("from tomorrow to friday to monday").some((r) => r.kind === "range" && ymd(r.end!.date) === "2026-12-14")).toBe(false);
+  });
+
+  it("bare time ranges and 'tonight' that are already past", () => {
+    expect(range("9-5", { now: FRI_EVE })).toBe("2026-12-12 09:00..2026-12-12 17:00");
+    expect(range("9-5")).toBe("2026-12-08 09:00..2026-12-08 17:00");
+    expect(top("tonight", { now: LATE }).description).toMatch(/passed/);
+    expect(top("this evening", { now: LATE }).description).toMatch(/past/);
+    expect(top("tonight").description).toBe("Tonight");
+  });
+
+  it("launcher shorthands", () => {
+    expect(timed("eod")).toBe("2026-12-08 17:00");
+    expect(timed("end of day")).toBe("2026-12-08 17:00");
+    expect(day("next business day", { now: FRI_EVE })).toBe("2026-12-14");
+    expect(timed("half past 3")).toBe("2026-12-08 15:30");
+    expect(timed("quarter to 5")).toBe("2026-12-08 16:45");
+    expect(timed("tomorrow at quarter past 9")).toBe("2026-12-09 09:15");
+    expect(day("a week today")).toBe("2026-12-15");
+    expect(day("a week tomorrow")).toBe("2026-12-16");
+    expect(day("tomorrow week")).toBe("2026-12-16");
+    expect(day("monday week")).toBe("2026-12-21");
+    expect(timed("same time tomorrow")).toBe("2026-12-09 10:00");
+    expect(timed("this time next week")).toBe("2026-12-15 10:00");
+    expect(day("next month on the 5th")).toBe("2027-01-05");
   });
 });

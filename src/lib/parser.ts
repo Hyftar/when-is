@@ -577,6 +577,20 @@ function parseTime(t: string[], allowBare: boolean): TimeTok[] {
     const w = own(TOD, rest[0]);
     if (w) return [{ h: w[0], m: w[1], ambiguous: false, bare: false, guess: false, word: w[2] }];
   }
+  // "half past 3", "quarter past noon", "quarter to 5"
+  if ((rest[0] === "half" || rest[0] === "quarter") && ["past", "after", "to", "til", "before"].includes(rest[1] ?? "") && rest.length > 2) {
+    const delta = rest[0] === "half" ? 30 : 15;
+    if (delta === 30 && rest[1] !== "past" && rest[1] !== "after") return [];
+    const sign = rest[1] === "past" || rest[1] === "after" ? 1 : -1;
+    const out: TimeTok[] = [];
+    for (const inner of parseTime(rest.slice(2), true)) {
+      if (inner.m !== 0 || (inner.word && inner.word !== "noon" && inner.word !== "midnight")) continue;
+      const [h0] = resolveSingle({ ...inner, guess: true });
+      const mins = (h0 * 60 + sign * delta + 1440) % 1440;
+      out.push({ h: Math.floor(mins / 60), m: mins % 60, ambiguous: false, bare: false, guess: true });
+    }
+    return out;
+  }
   if (rest.length > 2) return [];
   const tok = rest[0]!;
   const suffix = rest[1];
@@ -585,17 +599,26 @@ function parseTime(t: string[], allowBare: boolean): TimeTok[] {
   let mer: "am" | "pm" | undefined;
   let colon = false;
   let h24 = false;
-  const mt = /^(\d{1,2})(?::(\d{2}))?(am|pm|a|p|h)?$/.exec(tok);
+  let dot = false;
+  // "10:30", "10.30am" (dot only after "at" or with am/pm), "1030" / "0930" (24h), "930am"
+  const mt = /^(\d{1,2})(?:([:.])(\d{2}))?(am|pm|a|p|h)?$/.exec(tok) ?? /^(\d{1,2})()(\d{2})(am|pm|a|p|h)?$/.exec(tok);
   if (mt) {
     h = Number(mt[1]);
-    if (mt[2] !== undefined) {
-      m = Number(mt[2]);
+    if (mt[3] !== undefined) {
+      m = Number(mt[3]);
       colon = true;
+      dot = mt[2] === ".";
     }
-    const s = mt[3];
+    const s = mt[4];
     if (s === "h") h24 = true;
     else if (s) mer = s.startsWith("a") ? "am" : "pm";
     if (/^0\d/.test(mt[1]!)) h24 = true;
+    if (mt[2] === "") {
+      // compact digits: 4 digits are 24h ("1030"), 3 digits need am/pm or "at"; never a year ("2026")
+      if (!mer && !hadAt && (tok.length < 4 || /^(19|20)\d\d/.test(tok))) return [];
+      if (!mer) h24 = true;
+    }
+    if (dot && !hadAt && !mer && suffix !== "am" && suffix !== "pm") return [];
   } else {
     const v = parseNumber(tok);
     if (v === undefined || !Number.isInteger(v) || tok === "a" || tok === "an") return [];
@@ -686,13 +709,51 @@ function parseAnchor(t: string[], ctx: Ctx): Val[] {
     case "now":
     case "right now":
       return [{ kind: "date", start: timeM(ctx.now), granularity: "minute", description: "Now", conf: 1 }];
-    case "tonight":
+    case "tonight": {
+      const d = atTime(ctx.today, 20, 0);
+      const past = d.getTime() < ctx.now.getTime();
       return [
-        { kind: "date", start: timeM(atTime(ctx.today, 20, 0)), granularity: "hour", description: "Tonight", conf: 1 },
+        { kind: "date", start: timeM(d), granularity: "hour", description: past ? "Tonight (8:00 PM has passed)" : "Tonight", conf: past ? 0.7 : 1 },
       ];
+    }
+    case "eod":
+    case "end of day":
+    case "end of business day":
+    case "cob":
+    case "close of business":
+      return [{ kind: "date", start: timeM(atTime(ctx.today, 17, 0)), granularity: "hour", description: "End of the day (5:00 PM)", conf: 1 }];
+    case "next businessday":
+    case "following businessday":
+      return [dateVal(addBusinessDays(ctx.today, 1), "Next business day")];
+    case "previous businessday":
+    case "last businessday":
+      return [dateVal(addBusinessDays(ctx.today, -1), "Previous business day")];
+  }
+  const hol = own(HOLIDAYS, j);
+  if (hol) {
+    const [mo, dd, name] = hol;
+    let d = new Date(ctx.today.getFullYear(), mo, dd);
+    if (d < ctx.today) d = new Date(ctx.today.getFullYear() + 1, mo, dd);
+    return [dateVal(d, `${name} ${d.getFullYear()}`, { roll: "year" })];
   }
   return [];
 }
+
+/** Fixed-date holidays: next occurrence on/after today. */
+const HOLIDAYS: Record<string, [number, number, string]> = {
+  christmas: [11, 25, "Christmas"],
+  xmas: [11, 25, "Christmas"],
+  "christmas day": [11, 25, "Christmas"],
+  "christmas eve": [11, 24, "Christmas Eve"],
+  "boxing day": [11, 26, "Boxing Day"],
+  "new years eve": [11, 31, "New Year's Eve"],
+  "new years": [0, 1, "New Year's Day"],
+  "new years day": [0, 1, "New Year's Day"],
+  "new year": [0, 1, "New Year's Day"],
+  halloween: [9, 31, "Halloween"],
+  valentines: [1, 14, "Valentine's Day"],
+  "valentines day": [1, 14, "Valentine's Day"],
+};
 
 /** Resolve a base phrase "now"/"today"/<date> into date Vals. */
 function baseVals(x: string[], ctx: Ctx): Val[] {
@@ -730,11 +791,19 @@ function parseWeekday(t: string[], ctx: Ctx): Val[] {
       out.push(dateVal(d, d.getTime() === today.getTime() ? `${DAY_NAMES[wd]} (today)` : `This coming ${DAY_NAMES[wd]}`, { roll: "week" }));
     }
   }
+  // "coming friday" / "this coming friday": a future day, so strictly after today (today stays an alternative)
+  const coming = (wd: number) => {
+    out.push(dateVal(nthAfter(today, wd, 1), `This coming ${DAY_NAMES[wd]}`, { roll: "week" }));
+    if (today.getDay() === wd) out.push(dateVal(today, `${DAY_NAMES[wd]} (today)`, { roll: "week", conf: 0.5 }));
+  };
+  if (n === 3 && t0 === "this" && (t1 === "coming" || t1 === "upcoming") && weekday(t[2]) !== undefined) coming(weekday(t[2])!);
   if (n === 2) {
     const wd = weekday(t1);
     if (wd !== undefined) {
-      if (t0 === "this" || t0 === "coming" || t0 === "upcoming") {
-        out.push(dateVal(onOrAfter(today, wd), `This coming ${DAY_NAMES[wd]}`, { roll: "week" }));
+      if (t0 === "coming" || t0 === "upcoming") coming(wd);
+      else if (t0 === "this") {
+        const d = onOrAfter(today, wd);
+        out.push(dateVal(d, d.getTime() === today.getTime() ? `This ${DAY_NAMES[wd]} (today)` : `This coming ${DAY_NAMES[wd]}`, { roll: "week" }));
       } else if (t0 === "next") {
         const upcoming = nthAfter(today, wd, 1);
         const following = addDays(startOfWeek(today, ctx.ws), 7 + ((wd - ctx.ws + 7) % 7));
@@ -833,6 +902,26 @@ function parseWeekday(t: string[], ctx: Ctx): Val[] {
     }
   }
 
+  // "friday the 13th": the next date on/after today that is both that weekday and that day of the month
+  const wd0 = weekday(t0);
+  const dom = dayOrdinal(t1);
+  if (wd0 !== undefined && dom !== undefined) {
+    if (n === 2) {
+      let s = new Date(today.getFullYear(), today.getMonth(), 1);
+      for (let i = 0; i < 400; i++, s = addMonths(s, 1)) {
+        if (dom > daysInMonth(s.getFullYear(), s.getMonth())) continue;
+        const d = new Date(s.getFullYear(), s.getMonth(), dom);
+        if (d < today || d.getDay() !== wd0) continue;
+        out.push(dateVal(d, `Next ${DAY_NAMES[wd0]} the ${ordinal(dom)} (${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()})`));
+        break;
+      }
+    } else {
+      for (const v of parseDayOfMonth(t.slice(1), ctx)) {
+        if (v.kind === "date" && v.start.date.getDay() === wd0) out.push({ ...v, description: `${DAY_NAMES[wd0]}, ${v.description}` });
+      }
+    }
+  }
+
   // "friday of next week", "friday next week", "next week friday"
   if (n >= 2) {
     const pick = (p: Val, wd: number, conf: number) => {
@@ -890,6 +979,18 @@ function parseOffset(t: string[], ctx: Ctx): Val[] {
       }
     }
     const r0 = rest[0];
+    // British "a week today", "a fortnight tomorrow", "two weeks friday": that long after the day
+    if (
+      rest.length === 1 &&
+      d.parts.length === 1 &&
+      (d.parts[0]!.unit === "week" || d.parts[0]!.unit === "fortnight") &&
+      (r0 === "today" || r0 === "tomorrow" || weekday(r0) !== undefined)
+    ) {
+      for (const b of baseVals(rest, ctx)) {
+        const m = applyParts(b.start, d.parts, 1);
+        out.push({ kind: "date", start: m, granularity: "day", description: `${txt} after ${lc(b.description)}`, conf: b.conf * 0.9 });
+      }
+    }
     if ((r0 === "from" || r0 === "after" || r0 === "before") && rest.length > 1) {
       const sign = r0 === "before" ? -1 : 1;
       for (const b of baseVals(rest.slice(1), ctx)) {
@@ -902,6 +1003,15 @@ function parseOffset(t: string[], ctx: Ctx): Val[] {
           conf: b.conf,
         });
       }
+    }
+  }
+
+  // British "tomorrow week", "monday week": a week after that day
+  if (n === 2 && (t[1] === "week" || t[1] === "fortnight") && (t[0] === "today" || t[0] === "tomorrow" || weekday(t[0]) !== undefined)) {
+    const parts: Part[] = [{ n: 1, unit: t[1] === "week" ? "week" : "fortnight" }];
+    for (const b of baseVals([t[0]!], ctx)) {
+      const m = applyParts(b.start, parts, 1);
+      out.push({ kind: "date", start: m, granularity: "day", description: `${durText(parts)} after ${lc(b.description)}`, conf: b.conf * 0.9 });
     }
   }
 
@@ -1135,9 +1245,50 @@ function dayOrdinal(tok: string | undefined): number | undefined {
   return v !== undefined && v >= 1 && v <= 31 ? v : undefined;
 }
 
-/** "the 15th", "15th of next month", "the 3rd of january" */
+/** "first week of january", "last week of december", "2nd week of next month": 7-day blocks of the month (days 1–7, 8–14, …; last = final 7 days). */
+function parseWeekOfMonth(t: string[], ctx: Ctx): Val[] {
+  const out: Val[] = [];
+  if (t.length < 3 || t[1] !== "week" || (t[2] !== "of" && t[2] !== "in")) return out;
+  const k = t[0] === "last" || t[0] === "final" ? -1 : parseOrdinal(t[0]!);
+  if (k === undefined || k === 0 || k > 5) return out;
+  const block = (s: Date): [Date, Date] | undefined => {
+    const len = daysInMonth(s.getFullYear(), s.getMonth());
+    const first = k === -1 ? len - 6 : 7 * (k - 1) + 1;
+    if (first > len) return undefined;
+    const last = Math.min(len, first + 6);
+    return [new Date(s.getFullYear(), s.getMonth(), first), new Date(s.getFullYear(), s.getMonth(), last)];
+  };
+  for (const p of parsePeriod(t.slice(3), ctx, true)) {
+    if (p.granularity !== "month" || !p.period) continue;
+    let s = p.start.date;
+    let b = block(s);
+    if (b && p.roll === "year" && b[1] < ctx.today) {
+      s = new Date(s.getFullYear() + 1, s.getMonth(), 1);
+      b = block(s);
+    }
+    if (!b) continue;
+    const ordTxt = k === -1 ? "Last" : ["First", "Second", "Third", "Fourth", "Fifth"][k - 1]!;
+    out.push(
+      rangeVal(dayM(b[0]), dayM(b[1]), "week", `${ordTxt} week of ${MONTH_NAMES[s.getMonth()]} ${s.getFullYear()} (${MONTH_NAMES[s.getMonth()]!.slice(0, 3)} ${b[0].getDate()}–${b[1].getDate()})`, {
+        conf: p.conf,
+        period: true,
+      }),
+    );
+  }
+  return out;
+}
+
+/** "the 15th", "15th of next month", "the 3rd of january", "next month on the 5th" */
 function parseDayOfMonth(t: string[], ctx: Ctx): Val[] {
   const out: Val[] = [];
+  // "next month on the 5th" / "january 5th"-style period first: rewrite to "5th of next month"
+  const lastTok = t[t.length - 1];
+  if (t.length >= 2 && dayOrdinal(lastTok) !== undefined && dayOrdinal(t[0]) === undefined) {
+    const head = t[t.length - 2] === "on" ? t.slice(0, -2) : t.slice(0, -1);
+    if (head.length && parsePeriod(head, ctx, true).some((p) => p.granularity === "month" && p.period && p.rel)) {
+      return parseDayOfMonth([lastTok!, "of", ...head], ctx);
+    }
+  }
   const day = dayOrdinal(t[0]);
   if (day === undefined) return out;
   if (t.length === 1) {
@@ -1263,7 +1414,7 @@ function chronoToVal(r: chrono.ParsedResult, conf: number, today: Date): Val {
     const eh = r.end.isCertain("hour") || hasTime;
     const ed = edRaw ?? r.end.date();
     const end: Moment = eh ? timeM(ed) : dayM(ed);
-    return { kind: "range", start, end, ...base };
+    return { kind: "range", start, end, ...base, description: `From ${fmtDateText(start)} to ${fmtDateText(end)}` };
   }
   return { kind: "date", start, ...base };
 }
@@ -1297,6 +1448,7 @@ function parseCore(t: string[], ctx: Ctx): Val[] {
       ...parsePeriod(t, ctx, false),
       ...parseBoundary(t, ctx),
       ...parseOrdinalWeekday(t, ctx),
+      ...parseWeekOfMonth(t, ctx),
       ...parseNextN(t, ctx),
       ...parseDayOfMonth(t, ctx),
     ];
@@ -1350,12 +1502,47 @@ function parseSingle(t: string[], ctx: Ctx): Val[] {
       const w = own(TOD, t[1]);
       if (w) {
         const v = withClock(dateVal(ctx.today, "Today"), { h: w[0], m: w[1], ambiguous: false, bare: false, guess: false, word: w[2] });
-        if (v) out.push(v);
+        if (v) {
+          const past = w[2] !== "midnight" && v.start.date.getTime() < ctx.now.getTime() && atTime(ctx.today, w[0] + 3, 0).getTime() <= ctx.now.getTime();
+          out.push(past ? { ...v, description: `${v.description} (already past)`, conf: 0.7 } : v);
+        }
+      }
+    }
+    // "same time tomorrow", "this time next week": keep the current clock time
+    if (n >= 3 && (t[0] === "same" || t[0] === "this") && t[1] === "time") {
+      const rest = t.slice(2);
+      const clock = (d: Date) => atTime(d, ctx.now.getHours(), ctx.now.getMinutes());
+      const off = own(MOD_OFFSET, rest[0]);
+      const pu = rest.length === 2 ? own(PERIOD_UNITS, rest[1]) : undefined;
+      if (off !== undefined && off !== 0 && pu && pu !== "weekend") {
+        const m = applyParts(timeM(clock(ctx.today)), [{ n: off, unit: pu }], 1);
+        out.push({ kind: "date", start: m, granularity: timeGran(m.date), description: `This time ${lc(MOD_WORD[off]!)} ${pu}`, conf: 1 });
+      } else {
+        for (const v of parseSingle(rest, ctx)) {
+          if (v.kind !== "date" || v.start.hasTime || v.timeOnly) continue;
+          const dt = clock(v.start.date);
+          out.push({ kind: "date", start: timeM(dt), granularity: timeGran(dt), description: `${v.description} at the same time (${fmtClock(dt.getHours(), dt.getMinutes())})`, conf: v.conf });
+        }
       }
     }
     if (out.some((v) => !v.chrono) || n < 2) return out.filter((v) => !v.chrono || !out.some((o) => !o.chrono));
     return out;
   });
+}
+
+/** "tonight at 9" (21:00), "tonight at 12" / "midnight tonight" (the coming midnight), "tonight at 1am" (after midnight). */
+function tonightAt(tt: TimeTok, ctx: Ctx): Val | undefined {
+  if (tt.word && tt.word !== "midnight") return undefined;
+  let h: number;
+  if (tt.word === "midnight") h = 0;
+  else if (tt.mer) h = to24(tt.h, tt.mer);
+  else if (tt.ambiguous) h = tt.h === 12 ? 0 : tt.h + 12;
+  else h = tt.h;
+  // the night runs into the small hours of the next day
+  const day = h < 6 ? addDays(ctx.today, 1) : ctx.today;
+  const dt = atTime(day, h, tt.m);
+  const label = tt.word === "midnight" || (h === 0 && tt.m === 0) ? "midnight" : fmtClock(h, tt.m);
+  return { kind: "date", start: timeM(dt), granularity: timeGran(dt), description: `Tonight at ${label}`, conf: 1 };
 }
 
 /** parseSingle plus date+time splits. */
@@ -1367,6 +1554,14 @@ function parseDated(t: string[], ctx: Ctx): Val[] {
     for (let k = 1; k < n; k++) {
       const a = t.slice(0, k);
       const b = t.slice(k);
+      if (a.length === 1 && a[0] === "tonight") for (const tt of parseTime(b, false)) {
+        const v = tonightAt(tt, ctx);
+        if (v) out.push(v);
+      }
+      if (b.length === 1 && b[0] === "tonight") for (const tt of parseTime(a, false)) {
+        const v = tonightAt(tt, ctx);
+        if (v) out.push(v);
+      }
       // date then time: "tomorrow at 5pm"
       const tb = parseTime(b, false);
       if (tb.length) {
@@ -1435,6 +1630,8 @@ function combine(a: Val, b: Val, ctx: Ctx): Val | undefined {
         bs = { ...bs, date: addDays(bs.date, 7) };
         be = { ...be, date: addDays(be.date, 7) };
       }
+      // the description named B's original date ("this coming Thursday"): name the rolled one instead
+      bDesc = `${DAY_NAMES[bs.date.getDay()]}, ${fmtDateText(bs)}`;
     } else if (b.roll === "year") {
       const oldYear = bs.date.getFullYear();
       bs = { ...bs, date: addMonths(bs.date, 12) };
@@ -1490,7 +1687,14 @@ function timeRange(left: string[], right: string[], ctx: Ctx): Val[] {
           let conf = bothBare ? (dt.length ? 0.85 : 0.6) : dt.length ? 0.95 : 0.8;
           if (a.word || b.word) conf *= 0.8;
           const [m1, m2] = resolvePair(a, b);
-          for (const d of dates) {
+          const days = [...dates];
+          if (!dt.length) {
+            // a bare time range ("9-5") that is already over today means tomorrow's; today's stays an alternative
+            let e0 = atTime(ctx.today, Math.floor(m2 / 60), m2 % 60);
+            if (m2 <= m1) e0 = addDays(e0, 1);
+            if (e0.getTime() <= ctx.now.getTime()) days.splice(0, 1, dateVal(addDays(ctx.today, 1), "Tomorrow"), dateVal(ctx.today, "Today", { conf: 0.6 }));
+          }
+          for (const d of days) {
             const s = atTime(d.start.date, Math.floor(m1 / 60), m1 % 60);
             let e = atTime(d.start.date, Math.floor(m2 / 60), m2 % 60);
             if (e <= s) e = atTime(addDays(d.start.date, 1), Math.floor(m2 / 60), m2 % 60);
@@ -1524,9 +1728,12 @@ function parseRange(t: string[], ctx: Ctx): Val[] {
       let lcore = left;
       if (RANGE_OPENERS.has(lcore[0]!)) lcore = lcore.slice(1);
       if (!lcore.length || lcore.includes("between")) continue;
-      const As = parseDated(lcore, ctx).slice(0, 4);
+      // an endpoint may be a calendar period but not itself a range ("tomorrow to friday to monday")
+      const endpoint = (v: Val) => v.kind === "date" || !!v.period;
+      const As = parseDated(lcore, ctx).filter(endpoint).slice(0, 4);
       if (!As.length) continue;
-      const Bs = parseDated(right, ctx).slice(0, 4);
+      const Bs = parseDated(right, ctx).filter(endpoint).slice(0, 4);
+      const plainFrom = out.length;
       for (const a of As) {
         let reanchor = false;
         for (const b of Bs) {
@@ -1543,6 +1750,23 @@ function parseRange(t: string[], ctx: Ctx): Val[] {
           const r = combine(a, { ...b, description: b.description.replace(/\bthis\b/i, "that") }, ctx);
           if (r) out.push({ ...r, conf: r.conf * 0.9 });
         }
+      }
+      // "wednesday to friday next week": a qualifier trailing B also applies to a bare weekday A
+      const wdA = lcore.length === 1 ? weekday(lcore[0]) : undefined;
+      if (wdA !== undefined && right.length >= 2 && weekday(right[0]) !== undefined) {
+        const plainTo = out.length;
+        let anchored = false;
+        for (const a of parseDated([lcore[0]!, ...right.slice(1)], ctx).filter((v) => v.kind === "date" && !v.chrono).slice(0, 2)) {
+          for (const b of Bs) {
+            if (b.chrono) continue;
+            const r = combine({ ...a, roll: undefined }, b, ctx);
+            if (r && cmpMoments(r.start, b.start) <= 0) {
+              out.push(r);
+              anchored = true;
+            }
+          }
+        }
+        if (anchored) for (let k = plainFrom; k < plainTo; k++) out[k] = { ...out[k]!, conf: out[k]!.conf * 0.6 };
       }
       // "dec 1 - 5": bare day number inherits A's month
       if (right.length === 1 && /^\d{1,2}(st|nd|rd|th)?$/.test(right[0]!)) {
@@ -1584,14 +1808,32 @@ function parseRange(t: string[], ctx: Ctx): Val[] {
         }
       }
     }
-    // "until friday" -> today .. friday
+    // bare "for 2 hours" / "for a week": a duration starting now (sub-day) or today
+    if (t[0] === "for") {
+      for (const d of readDurations(t, 1, false)) {
+        if (d.end !== n) continue;
+        const sub = d.parts.some((p) => SUB_DAY.has(p.unit));
+        const base: Val = sub
+          ? { kind: "date", start: timeM(ctx.now), granularity: "minute", description: "Now", conf: 1 }
+          : dateVal(ctx.today, "Today");
+        const r = forRange(base, d.parts, 0.7);
+        if (r) out.push(r);
+      }
+    }
+    // "until friday" -> today .. friday, "until 5pm" -> now .. 17:00
     if (["until", "till", "til", "through", "thru"].includes(t[0]!)) {
       for (const b of parseDated(t.slice(1), ctx)) {
-        if (b.timeOnly) continue;
         const e = b.end ?? b.start;
+        if (b.timeOnly && e.date.getTime() < ctx.now.getTime()) continue;
         if (cmpMoments(e, dayM(ctx.today)) < 0) continue;
+        if (!e.hasTime && cmpMoments(e, dayM(ctx.today)) === 0) {
+          // "until friday" on a Friday: just today, not a zero-length range
+          out.push(dateVal(ctx.today, `Today (until ${lc(b.description).replace(/ \(today\)$/, "")})`, { conf: b.conf * 0.8 }));
+          continue;
+        }
         const s: Moment = e.hasTime ? timeM(ctx.now) : dayM(ctx.today);
-        out.push(rangeVal(s, e, e.hasTime ? "minute" : "day", `From now until ${lc(b.description)}`, { conf: b.conf * 0.8 }));
+        const from = e.hasTime ? "now" : "today";
+        out.push(rangeVal(s, e, e.hasTime ? "minute" : "day", `From ${from} until ${lc(b.description)}`, { conf: b.conf * 0.8 }));
       }
     }
     return out;
@@ -1609,6 +1851,7 @@ function parseExpr(t: string[], ctx: Ctx): Val[] {
 
 const WEAK_SINGLE = new Set(["may", "march", "mar", "sun", "sat", "mon", "wed", "second", "a", "an", "dec", "jan", "mo", "min"]);
 const MAX_TOKENS = 24;
+const RECURRENCE = new Set(["every", "each", "everyday", "daily", "weekly", "monthly", "yearly", "annually"]);
 const MAX_RESULTS = 5;
 
 interface Candidate {
@@ -1637,6 +1880,9 @@ export function parseNaturalDate(input: string, options: ParseOptions = {}): Par
   };
   const toks = stripPrefix(tokenize(input));
   if (!toks.length || toks.length > MAX_TOKENS) return [];
+  // recurrences ("every friday", "each month", "everyday") are not single dates or ranges: answering with
+  // the first occurrence would silently create a one-off event
+  if (RECURRENCE.has(toks[0]!)) return [];
   const cleaned = cleanInput(input);
   const cands: Candidate[] = [];
 
@@ -1673,7 +1919,11 @@ export function parseNaturalDate(input: string, options: ParseOptions = {}): Par
     const rest = cleaned.slice(r.index + r.text.length).trim();
     if (rest && /\b(after|before|from|since|until|till|to)\s*$/i.test(r.text)) continue;
     // "for 2 hours" alone is a duration, not a date (chrono reads it as now + 2 hours)
-    if (/^for\b/i.test(r.text.trim()) && r.index > 0) continue;
+    if (/^for\b/i.test(r.text.trim())) continue;
+    // "2,5 hours" / "1.5 days": chrono kept only the digits after the separator
+    if (/\d[.,]\s*$/.test(cleaned.slice(0, r.index))) continue;
+    // "tonight at 12" / "midnight tonight": chrono applies tonight's pm to 12 and lands on noon
+    if (/\b(tonight|midnight)\b/i.test(r.text) && r.start.get("hour") === 12) continue;
     const v = chronoToVal(r, 1, ctx.today);
     if (hasGrammar) {
       if (coverage < 0.75) continue;
